@@ -3,9 +3,9 @@
 data_dir: data            # SQLite DB, raw HTML snapshots, VODs, candidates
 
 scout:
-  discover_url: https://contentrewards.com/discover
+  discover_url: https://contentrewards.com/c/discover
   campaign_url_template: https://contentrewards.com/c/campaigns/{id}
-  user_agent: "clipper-scout/0.1 (personal research; contact: you@example.com)"   # put your email
+  user_agent: "clipper-scout/0.1 (personal research; contact: bradengaerke@gmail.com)"   # put your email
   request_delay_s: 4.0        # polite gap between requests
   max_campaign_pages: 25      # briefs fetched per run (top candidates only)
 
@@ -66,6 +66,14 @@ editor:
   crf: 20
   preset: veryfast
   loudnorm: true              # TikTok-ish loudness (-14 LUFS)
+
+preparer:
+  follow_external_links: true  # follow Twitch/YouTube/Kick links found on the campaign page
+  max_followed_links: 5        # max external pages to fetch per campaign
+  vod_lookback_days: 14        # how far back to search for VODs per channel
+  min_vod_hours: 1.0           # skip VODs shorter than this (too short for clip hunting)
+  max_vods_per_channel: 3      # Twitch VODs to keep per channel
+  max_sources: 10              # total sources written to the brief
 
 packager:
   backend: template           # template (free) | ollama (free, local LLM) | anthropic (paid)

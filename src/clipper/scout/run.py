@@ -47,7 +47,7 @@ def run_scout(cfg: Config, html_file: Path | None = None, offline: bool = False,
     for c in campaigns:
         reasons = score.prefilter(c, f)
         if reasons:
-            s = score.Scored(campaign=c, passed=False, reasons=reasons)
+            s = score.Scored(campaign=c, rate=c.get("rate_low"), passed=False, reasons=reasons)
             rejected.append(s)
         else:
             pre_pass.append(c)

@@ -13,7 +13,7 @@ from .config import Config, load_config
 
 app = typer.Typer(add_completion=False, help="Streamer/gaming clipping pipeline.")
 scout_app = typer.Typer(help="Agent 1: find campaigns worth clipping.")
-ingest_app = typer.Typer(help="Agent 2: find highlight windows in a VOD.")
+ingest_app = typer.Typer(help="Agent 3: find highlight windows in a VOD.")
 app.add_typer(scout_app, name="scout")
 app.add_typer(ingest_app, name="ingest")
 
@@ -125,6 +125,68 @@ def _print_scout(rep: dict):
         typer.echo(f"\nFull report: {rep['report_path']}")
 
 
+# ---------------------------------------------------------------------------------------- prepare
+
+@app.command()
+def prepare(campaign_id: str,
+            config: str = CFG):
+    """Agent 2: deep-read a campaign brief, discover VOD sources, output ingest commands."""
+    from .preparer.run import run_preparer
+    cfg = load_config(config)
+    out = run_preparer(cfg, campaign_id)
+    _print_preparer(out)
+
+
+def _print_preparer(out: dict):
+    typer.echo(f"\nCampaign : {out.get('campaign_title') or out['campaign_id']}")
+    typer.echo(f"URL      : {out['campaign_url']}")
+
+    ch = out.get("channels", {})
+    if ch.get("twitch"):
+        typer.echo(f"Twitch   : {', '.join(ch['twitch'])}")
+    if ch.get("youtube"):
+        typer.echo(f"YouTube  : {', '.join(ch['youtube'])}")
+    if ch.get("kick"):
+        typer.echo(f"Kick     : {', '.join(ch['kick'])}")
+
+    req = out.get("requirements", {})
+    dur = req.get("clip_duration", {})
+    if dur.get("min_s") or dur.get("max_s"):
+        typer.echo(f"Duration : {dur.get('min_s', '?')}s – {dur.get('max_s', '?')}s")
+    if req.get("min_views"):
+        typer.echo(f"Min views: {req['min_views']:,.0f}")
+    if req.get("restrictions"):
+        typer.echo("\nRequirements/restrictions:")
+        for r in req["restrictions"][:5]:
+            typer.echo(f"  • {r.strip()[:120]}")
+
+    sources = out.get("sources", [])
+    if sources:
+        typer.echo(f"\nTop sources ({len(sources)} found):")
+        for s in sources[:8]:
+            note = f"  [{s.get('note', '')}]" if s.get("note") else ""
+            if s["platform"] == "twitch":
+                typer.echo(f"  [{s['platform']}] {s['channel']} | {s.get('title','')[:50]} "
+                           f"| {s.get('duration_h', '?')}h | {s.get('published_at','')[:10]}{note}")
+            else:
+                typer.echo(f"  [{s['platform']}] {s['channel']} | {s['url']}{note}")
+
+    cmds = out.get("auto_commands") or out.get("ingest_commands", [])
+    if cmds:
+        typer.echo("\nReady to run (newest first):")
+        for cmd in cmds[:5]:
+            typer.echo(f"  {cmd}")
+
+    manual = out.get("manual_additions", {})
+    if manual.get("drive_links"):
+        typer.echo("\nDrive links (noted, not fetched):")
+        for dl in manual["drive_links"]:
+            typer.echo(f"  {dl}")
+
+    if out.get("brief_path"):
+        typer.echo(f"\nFull brief: {out['brief_path']}")
+
+
 # ------------------------------------------------------------------------------------------ ingest
 
 @ingest_app.command("twitch")
@@ -196,12 +258,36 @@ def edit(key: str, ranks: str = typer.Argument("1-5", help="e.g. 1-5 or 1,3,7"),
 
 
 @app.command()
-def auto(source: str, top: int = typer.Option(5, help="How many top candidates to render"), config: str = CFG):
-    """Ingest + edit in one go. SOURCE = Twitch VOD id (digits) or any URL."""
+def auto(source: Optional[str] = typer.Argument(None, help="Twitch VOD id (digits) or any URL"),
+         campaign: Optional[str] = typer.Option(None, "--campaign", help="Run preparer first, then ingest top source"),
+         top: int = typer.Option(5, help="How many top candidates to render"),
+         config: str = CFG):
+    """Ingest + edit in one go.  SOURCE = Twitch VOD id or URL.
+    Use --campaign <id> to let the Preparer discover the best VOD automatically."""
     from .editor.run import edit as run_edit
     from .ingest.download import download_url
     from .ingest.run import run_ingest
     cfg = load_config(config)
+
+    if campaign and not source:
+        from .preparer.run import run_preparer
+        prep = run_preparer(cfg, campaign, manual_inputs=[])  # non-interactive; no gate
+        _print_preparer(prep)
+        cmds = prep.get("auto_commands") or []
+        if not cmds:
+            raise typer.Exit("[preparer] No actionable sources found. "
+                             "Check the brief or supply a VOD URL manually.")
+        # Use the top-ranked source (first auto_cmd → extract the VOD id or URL)
+        top_source = prep["sources"][0]
+        if top_source["platform"] == "twitch":
+            source = top_source["vod_id"]
+        else:
+            source = top_source["url"]
+        typer.echo(f"\n[auto] using top source: {source}\n")
+
+    if not source:
+        raise typer.Exit("Provide a SOURCE argument or --campaign <id>.")
+
     if source.isdigit():
         out = run_ingest(cfg, vod_id=source, meta={"platform": "twitch"})
     else:

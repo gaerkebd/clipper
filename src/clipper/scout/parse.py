@@ -275,11 +275,18 @@ def parse_discover(html: str, base_url: str = "https://contentrewards.com") -> t
     return _finish(campaigns_from_dom(soup, base_url), base_url), "dom"
 
 
+# These are payment-model labels, not content types.  The JSON often stores
+# the billing model (cpm = cost-per-mille) in the same field that campaign
+# type would live in; we should not treat them as content-type labels.
+_PAYMENT_MODELS = {"cpm", "cpc", "flat", "fixed", "pool", "hybrid"}
+
+
 def _finish(cs: list[dict], base_url: str) -> list[dict]:
     for c in cs:
         c.setdefault("url", base_url.rstrip("/") + f"/c/campaigns/{c['id']}")
         hay = " ".join(str(c.get(k) or "") for k in ("title", "org", "org_guess", "card_text")).lower()
-        if not c.get("content_type"):
+        # Reclassify when the JSON gave us a payment-model label instead of a content type.
+        if not c.get("content_type") or c.get("content_type") in _PAYMENT_MODELS:
             c["content_type"] = "ugc" if re.search(r"\bugc\b", hay) else ("clipping" if "clip" in hay else None)
         if not c.get("niche"):
             c["niche"] = classify_niche(hay)

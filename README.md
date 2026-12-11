@@ -3,14 +3,16 @@
 One TikTok account, streamer/gaming clips. Everything runs on your PC; nothing here needs a paid service.
 
 ```
-Scout ─► Ingest ─► Editor ─► Packager ─► review queue ─► you post on TikTok ─► log views
-(Content  (VOD +    (9:16 +    (hook +     (data/out/)     (tiktok.com/upload)   (clipper views)
- Rewards)  chat)     captions)  caption)
+Scout ─► Preparer ─► Ingest ─► Editor ─► Packager ─► review queue ─► you post on TikTok ─► log views
+(Content  (campaign   (VOD +    (9:16 +    (hook +     (data/out/)     (tiktok.com/upload)   (clipper views)
+ Rewards)  brief +     chat)     captions)  caption)
+           VOD list)
 ```
 
 | Agent | What it does | Tools (all free) |
 | --- | --- | --- |
 | Scout | Ranks Content Rewards campaigns: rate > $1/1K, budget left, saturation | httpx, BeautifulSoup |
+| Preparer | Deep-reads a chosen campaign: requirements, restrictions, finds streamers/channels, discovers recent VODs | httpx, BeautifulSoup, Twitch Helix API |
 | Ingest | Downloads a Twitch/YouTube/Kick VOD + chat, scores every second, ranks clip windows | TwitchDownloaderCLI, yt-dlp, ffmpeg |
 | Editor | Cuts each window to 1080×1920, burns in word-by-word captions + a hook line | faster-whisper (local), ffmpeg/libass |
 | Packager | Writes the hook, caption and hashtags | template (default) or Ollama (local LLM) |
@@ -33,7 +35,9 @@ Windows-native still works: `pip install -e .`, put `TwitchDownloaderCLI.exe` in
 ```powershell
 clipper doctor                                   # check tools
 clipper scout run --no-llm                       # rank campaigns -> data/scout_report_latest.json
-clipper auto https://www.youtube.com/watch?v=ID  # ingest + render top 5 clips
+clipper prepare <CAMPAIGN_ID>                    # deep-read brief, find channels, discover VODs -> data/prepare_<id>.json
+clipper auto --campaign <CAMPAIGN_ID>            # prepare + ingest top VOD + render top 5 clips (fully automatic)
+clipper auto https://www.youtube.com/watch?v=ID  # ingest + render top 5 clips from a URL
 clipper auto 2612345678 --top 8                  # same for a Twitch VOD id
 clipper ingest url <URL>  |  clipper ingest twitch <VOD_ID>   # ingest only
 clipper edit <VOD_KEY> 1-5 [--layout blur|blur_zoom|split] [--hook "text"]
@@ -48,6 +52,9 @@ Clips land in `data/out/<VOD>_<rank>/clip.mp4` with `post.txt` (paste into TikTo
 
 ## Settings (config.yaml)
 
+* `preparer.vod_lookback_days` — how far back to search each channel for VODs (default 14).
+* `preparer.min_vod_hours` — skip VODs shorter than this; `1.0` skips highlights/clips.
+* `preparer.follow_external_links` — follow Twitch/YouTube/Kick links from the campaign page to find more channels.
 * `packager.streamer`, `packager.required_tags` — fill from the campaign brief.
 * `editor.facecam` — set `{x, y, w, h}` (fractions of the frame) to enable the `split` layout.
 * `editor.whisper_model` — `small` by default; `base` is faster, `medium` more accurate.
