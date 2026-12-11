@@ -1,0 +1,77 @@
+# clipper configuration. Every threshold the agents use lives here.
+
+data_dir: data            # SQLite DB, raw HTML snapshots, VODs, candidates
+
+scout:
+  discover_url: https://contentrewards.com/discover
+  campaign_url_template: https://contentrewards.com/c/campaigns/{id}
+  user_agent: "clipper-scout/0.1 (personal research; contact: you@example.com)"   # put your email
+  request_delay_s: 4.0        # polite gap between requests
+  max_campaign_pages: 25      # briefs fetched per run (top candidates only)
+
+  filters:
+    min_rate_per_1k: 1.00     # strict: rate must be ABOVE this
+    min_remaining_usd: 500
+    required_platform: tiktok # skipped if the brief doesn't list platforms
+    content_type: clipping    # clipping | ugc | any
+    niches: [gaming, streamer]   # canonical niches from scout/parse.py NICHE_MAP
+
+  score:
+    budget_saturation_usd: 1000   # remaining budget above this counts as "full"
+    days_left_saturation: 7       # runway above this counts as "full"
+    competition_per_usd: 100      # competition = submissions / (remaining / this)
+    supply_lookback_days: 14
+    supply_full_vods: 10          # >= this many VODs in lookback = full supply
+
+  recommender:
+    model: claude-sonnet-5-5
+    top_n_briefs: 5
+
+ingest:
+  twitch_downloader_cli: bin/TwitchDownloaderCLI   # on PATH, or relative to this folder (setup_wsl.sh puts it in bin/)
+  ffmpeg: ffmpeg
+  chat_lag_s: 8               # chat reacts ~5-15 s after the moment; shift chat signal back
+  bin_s: 1                    # signal resolution
+  smooth_s: 5
+  weights:                    # fused score = sum(w * zscore(signal))
+    chat_rate: 1.0
+    chat_unique: 0.6
+    emote_burst: 0.8
+    community_clips: 1.5
+    loudness: 0.7
+  emotes: [KEKW, LUL, OMEGALUL, LULW, ICANT, Pog, PogU, POGGERS, PogChamp, monkaS, monkaW, Aware, Clueless, W, L, "+2", "-2", "😂", "💀"]
+  peaks:
+    top_k: 25
+    min_distance_s: 60
+    pre_roll_s: 25
+    post_roll_s: 8
+    min_len_s: 12
+    max_len_s: 58             # stay under 60 s
+
+editor:
+  whisper_model: small        # tiny | base | small | medium | large-v3  (small = good speed/accuracy on CPU)
+  whisper_compute: int8       # CPU-friendly quantisation
+  language: en
+  layouts: [blur, blur_zoom]  # rotated per clip; add split once facecam is set for your streamer
+  facecam: null               # e.g. {x: 0.0, y: 0.0, w: 0.28, h: 0.30}  fractions of the source frame
+  caption_styles: [bold_yellow, clean_white, green_pop]
+  fonts:                      # font family per style; Ubuntu gets these from ttf-mscorefonts-installer
+    bold_yellow: Arial Black
+    clean_white: Verdana
+    green_pop: Impact
+    hook: Arial Black
+  words_per_line: 3
+  hook_overlay: true
+  hook_seconds: 2.8
+  crf: 20
+  preset: veryfast
+  loudnorm: true              # TikTok-ish loudness (-14 LUFS)
+
+packager:
+  backend: template           # template (free) | ollama (free, local LLM) | anthropic (paid)
+  ollama_url: http://localhost:11434
+  ollama_model: qwen3:8b
+  anthropic_model: claude-sonnet-5-5
+  streamer: ""                # display name for captions, e.g. "Kai Cenat"; blank = channel name from the VOD
+  hashtags: ["#streamer", "#clips", "#gaming"]
+  required_tags: []           # copy these from the campaign brief, e.g. ["#KaiCenat", "@kaicenat"]
