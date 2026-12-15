@@ -50,10 +50,12 @@ def edit(cfg: Config, key: str, ranks: list[int], layout: str | None = None, hoo
         if fonts.get(style.name):
             style = dataclasses.replace(style, font=fonts[style.name])
         lay = layout or _pick(ec["layouts"], clip_id + "l")
+        # For cam_top, place captions near the bottom of the top-half cam zone (~880px from top)
+        mv_override = 1920 - 880 if lay == "cam_top" else None
         (out_dir / "subs.ass").write_text(
             captions.build_ass(words, style, pkg["hook"] if ec.get("hook_overlay", True) else None,
                                ec["hook_seconds"], ec["words_per_line"],
-                               hook_font=fonts.get("hook", "Arial Black")), encoding="utf-8")
+                               hook_font=fonts.get("hook", "Arial Black"), margin_v=mv_override), encoding="utf-8")
         mp4 = render.render(cfg.tool(cfg["ingest"]["ffmpeg"]), Path(cand["video"]), c["start_s"], c["end_s"],
                             out_dir / "clip.mp4", lay, ec.get("facecam"), ec["crf"], ec["preset"],
                             ec.get("loudnorm", True), log=log)

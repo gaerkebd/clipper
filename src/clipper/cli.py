@@ -237,6 +237,117 @@ def ingest_url(url: str, config: str = CFG):
     _print_candidates(out)
 
 
+# ----------------------------------------------------------------------------------------- facecam
+
+@app.command()
+def facecam(
+    source: Optional[str] = typer.Argument(None, help="Twitch VOD key or path to a video file (omit when using --image)"),
+    image: Optional[Path] = typer.Option(None, "--image", "-i",
+                                          help="Static screenshot to detect from instead of sampling a VOD"),
+    no_gate: bool = typer.Option(False, "--no-gate",
+                                  help="Skip the manual approval step and write to config immediately"),
+    config: str = CFG,
+):
+    """Detect the streamer's facecam region and write it to config.yaml editor.facecam.
+
+    Two modes:
+
+    \b
+      clipper facecam --image screenshot.png   # instant, single image
+      clipper facecam <VOD_KEY_OR_PATH>        # samples N frames from a video
+
+    By default an approval gate saves preview PNGs and prompts before updating config.yaml.
+    Use --no-gate to skip the prompt (useful in scripts / clipper auto).
+
+    Requires a vision-capable AI — set ANTHROPIC_API_KEY in .env or configure
+    editor.facecam_detect.backend: ollama.
+    """
+    cfg = load_config(config)
+
+    if image is not None:
+        # Screenshot mode — fast, single image
+        if not image.exists():
+            raise typer.Exit(f"Image not found: {image}")
+        from .facecam import detect_from_image
+        coords = detect_from_image(cfg, image, approval_gate=not no_gate)
+    else:
+        # VOD mode — sample N frames
+        if source is None:
+            raise typer.Exit("Provide a VOD key / video path, or use --image <screenshot>.")
+        from .facecam import detect
+        video: Optional[Path] = None
+        cand_path = cfg.data_dir / "vods" / source / "candidates.json"
+        if cand_path.exists():
+            cand = json.loads(cand_path.read_text(encoding="utf-8"))
+            video = Path(cand["video"])
+            typer.echo(f"[facecam] using ingested video: {video}")
+        else:
+            p = Path(source)
+            if not p.exists():
+                raise typer.Exit(f"Cannot find '{source}' as a VOD key or file path.")
+            video = p
+        coords = detect(cfg, video, approval_gate=not no_gate)
+
+    typer.echo(f"\nFacecam set: x={coords['x']}, y={coords['y']}, w={coords['w']}, h={coords['h']}")
+    typer.echo("Run  clipper preview <VOD_KEY>  to confirm the layout before a full encode.")
+    typer.echo("Run  clipper edit <VOD_KEY> <RANKS> --layout cam_top  to render clips.")
+
+
+@app.command()
+def preview(
+    key: str = typer.Argument(..., help="Ingested VOD key (from `clipper ingest`)"),
+    rank: int = typer.Argument(1, help="Candidate rank to preview (default: 1)"),
+    layout: Optional[str] = typer.Option(None, help="Layout to render (default: first in config layouts)"),
+    at: float = typer.Option(5.0, "--at", help="Seconds into the clip at which to grab the frame"),
+    config: str = CFG,
+):
+    """Render a single PNG frame of a candidate with the full layout for visual confirmation.
+
+    Use this after `clipper facecam` to verify that:
+      • the facecam fills the top half correctly (blurred background, no stretching)
+      • gameplay is centered and readable in the bottom half
+
+    If the frame looks correct, run `clipper edit <KEY> <RANK> --layout cam_top`.
+    """
+    from .editor.render import still
+    cfg = load_config(config)
+    ec = cfg["editor"]
+
+    cand_path = cfg.data_dir / "vods" / key / "candidates.json"
+    if not cand_path.exists():
+        raise typer.Exit(f"No ingested VOD '{key}'. Run `clipper ingest` first.")
+
+    cand = json.loads(cand_path.read_text(encoding="utf-8"))
+    by_rank = {c["rank"]: c for c in cand["candidates"]}
+    c = by_rank.get(rank)
+    if not c:
+        raise typer.Exit(f"No candidate #{rank} in '{key}'. Available: {sorted(by_rank.keys())}")
+
+    lay = layout or (ec["layouts"][0] if ec.get("layouts") else "blur")
+    # Clamp timestamp to within the candidate window
+    t = c["start_s"] + min(at, max(0.0, c["end_s"] - c["start_s"] - 1.0))
+
+    out_dir = cfg.data_dir / "out" / f"{key}_{rank:02d}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    png = out_dir / "layout_preview.png"
+
+    typer.echo(f"[preview] rendering {lay} frame at t={t:.1f}s …")
+    still(cfg.tool(cfg["ingest"]["ffmpeg"]), Path(cand["video"]), t, png, lay, ec.get("facecam"))
+
+    typer.echo(f"[preview] saved → {png}")
+
+    # Try to open the PNG so the user can inspect it without leaving the terminal
+    import platform
+    if "microsoft" in platform.uname().release.lower() and shutil.which("explorer.exe"):
+        win = subprocess.run(["wslpath", "-w", str(png)], capture_output=True, text=True).stdout.strip()
+        subprocess.run(["explorer.exe", win])
+    elif shutil.which("xdg-open"):
+        subprocess.run(["xdg-open", str(png)])
+
+    typer.echo(f"\n[preview] Confirm facecam (top) and gameplay (bottom) look correct.")
+    typer.echo(f"[preview] If good → clipper edit {key} {rank} --layout {lay}")
+
+
 # ------------------------------------------------------------------------------------------ editor
 
 def _ranks(spec: str) -> list[int]:
@@ -261,9 +372,11 @@ def edit(key: str, ranks: str = typer.Argument("1-5", help="e.g. 1-5 or 1,3,7"),
 def auto(source: Optional[str] = typer.Argument(None, help="Twitch VOD id (digits) or any URL"),
          campaign: Optional[str] = typer.Option(None, "--campaign", help="Run preparer first, then ingest top source"),
          top: int = typer.Option(5, help="How many top candidates to render"),
+         skip_facecam: bool = typer.Option(False, "--skip-facecam", help="Skip auto facecam detection even if cam_top layout is active"),
          config: str = CFG):
     """Ingest + edit in one go.  SOURCE = Twitch VOD id or URL.
-    Use --campaign <id> to let the Preparer discover the best VOD automatically."""
+    Use --campaign <id> to let the Preparer discover the best VOD automatically.
+    If editor.layouts includes cam_top and editor.facecam_detect.auto is true, facecam is detected automatically."""
     from .editor.run import edit as run_edit
     from .ingest.download import download_url
     from .ingest.run import run_ingest
@@ -295,6 +408,22 @@ def auto(source: Optional[str] = typer.Argument(None, help="Twitch VOD id (digit
         out = run_ingest(cfg, video=d["video"], chat_file=d["chat"], skip_download=True,
                          meta={k: d[k] for k in ("channel", "title", "platform", "url")})
     _print_candidates(out)
+
+    # Auto-detect facecam when cam_top layout is active and auto-detection is enabled
+    ec = cfg["editor"]
+    layouts = ec.get("layouts") or []
+    fc_auto = (ec.get("facecam_detect") or {}).get("auto", False)
+    if "cam_top" in layouts and fc_auto and not skip_facecam:
+        from .facecam import detect as detect_facecam
+        video_path = Path(json.loads((cfg.data_dir / "vods" / out["vod"] / "candidates.json")
+                                     .read_text(encoding="utf-8"))["video"])
+        typer.echo("\n[auto] running facecam detection...")
+        try:
+            detect_facecam(cfg, video_path)
+            cfg = load_config(config)  # reload so editor gets the updated facecam coords
+        except Exception as e:  # noqa: BLE001
+            typer.echo(f"[auto] facecam detection failed ({e}); continuing with existing coords")
+
     run_edit(cfg, out["vod"], list(range(1, min(top, len(out["candidates"])) + 1)))
     typer.echo("\nReview: clipper queue")
 

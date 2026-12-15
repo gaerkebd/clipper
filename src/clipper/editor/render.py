@@ -36,6 +36,27 @@ def filter_graph(layout: str, facecam: dict | None = None, subs: str | None = "s
                 f"crop={W}:{cam_h}[cam];"
                 f"[g]crop=ih*{W}/{game_h}:ih:(iw-ih*{W}/{game_h})/2:0,scale={W}:{game_h}[game];"
                 f"[cam][game]vstack=inputs=2{tail}")
+    if layout == "cam_top":
+        if not facecam:
+            raise ValueError("cam_top layout needs editor.facecam {x,y,w,h} (fractions of the source frame)")
+        x, y, w, h = (float(facecam[k]) for k in ("x", "y", "w", "h"))
+        cam_h = H // 2   # 960 px — top zone for the facecam
+        game_h = H - cam_h  # 960 px — bottom zone for gameplay
+        # Crop the facecam region, then split into foreground + blur-background source.
+        # Background: scale+crop to fill the cam zone, blur and dim — fills the left/right gaps.
+        # Foreground: scale to fit preserving AR (may be narrower than W) then center-overlay.
+        # Gameplay: scale+crop to fill the game zone (center crop of the full gameplay frame).
+        return (
+            f"[0:v]split=2[c][g];"
+            f"[c]crop=iw*{w}:ih*{h}:iw*{x}:ih*{y},split=2[cam_fg][cam_bg_src];"
+            f"[cam_bg_src]scale={W}:{cam_h}:force_original_aspect_ratio=increase,"
+            f"crop={W}:{cam_h},boxblur=20:3,eq=brightness=-0.10[cam_bg];"
+            f"[cam_fg]scale={W}:{cam_h}:force_original_aspect_ratio=decrease[cam_fg_fit];"
+            f"[cam_bg][cam_fg_fit]overlay=(W-w)/2:(H-h)/2[cam_top_half];"
+            f"[g]scale={W}:{game_h}:force_original_aspect_ratio=increase,"
+            f"crop={W}:{game_h}[game_half];"
+            f"[cam_top_half][game_half]vstack=inputs=2{tail}"
+        )
     raise ValueError(f"unknown layout {layout}")
 
 

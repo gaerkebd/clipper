@@ -55,7 +55,9 @@ def chunk_words(words: Sequence[Word], per_line: int = 3, max_chars: int = 20, g
 
 
 def build_ass(words: Sequence[Word], style: CapStyle, hook: str | None = None, hook_s: float = 2.8,
-              per_line: int = 3, width: int = 1080, height: int = 1920, hook_font: str = "Arial Black") -> str:
+              per_line: int = 3, width: int = 1080, height: int = 1920, hook_font: str = "Arial Black",
+              margin_v: int | None = None) -> str:
+    mv = margin_v if margin_v is not None else style.margin_v
     head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {width}
@@ -65,7 +67,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,{style.font},{style.size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,{style.outline},2,2,70,70,{style.margin_v},1
+Style: Cap,{style.font},{style.size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,{style.outline},2,2,70,70,{mv},1
 Style: Hook,{hook_font},62,&H00FFFFFF,&H00FFFFFF,&H28000000,&H00000000,-1,0,0,0,100,100,0,0,3,18,0,8,90,90,230,1
 
 [Events]
