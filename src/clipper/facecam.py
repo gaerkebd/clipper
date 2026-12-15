@@ -126,15 +126,27 @@ def _call_anthropic(key: str, model: str, b64_image: str, width: int, height: in
     return result  # may be {"found": false}
 
 
-def _call_ollama(url: str, model: str, b64_image: str, width: int, height: int) -> dict | None:
+def _call_ollama(url: str, model: str, b64_image: str, width: int, height: int, log=print) -> dict | None:
     import httpx
+    # Quick connectivity check before sending the (large) image payload
+    try:
+        httpx.get(f"{url}/api/tags", timeout=5).raise_for_status()
+    except Exception:
+        raise RuntimeError(
+            f"Cannot reach Ollama at {url}.\n"
+            "  Start it with:  ollama serve\n"
+            "  Then verify:    ollama list"
+        )
+    
+    log("Connection to ollama success")
     prompt = _prompt(width, height)
+    # Vision models are slow — 5 min is generous but safe on CPU/integrated GPU
     r = httpx.post(f"{url}/api/chat", json={
         "model": model,
         "stream": False,
         "messages": [{"role": "user", "content": prompt, "images": [b64_image]}],
         "options": {"temperature": 0.0, "seed": 42},
-    }, timeout=120)
+    }, timeout=600)
     r.raise_for_status()
     result = _parse_json(r.json()["message"]["content"].strip())
     if result and result.get("found") and all(k in result for k in ("x", "y", "w", "h")):

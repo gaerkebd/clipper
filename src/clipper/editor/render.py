@@ -42,18 +42,26 @@ def filter_graph(layout: str, facecam: dict | None = None, subs: str | None = "s
         x, y, w, h = (float(facecam[k]) for k in ("x", "y", "w", "h"))
         cam_h = H // 2   # 960 px — top zone for the facecam
         game_h = H - cam_h  # 960 px — bottom zone for gameplay
-        # Crop the facecam region, then split into foreground + blur-background source.
-        # Background: scale+crop to fill the cam zone, blur and dim — fills the left/right gaps.
-        # Foreground: scale to fit preserving AR (may be narrower than W) then center-overlay.
-        # Gameplay: scale+crop to fill the game zone (center crop of the full gameplay frame).
+        # Normalized x of the facecam's right edge — gameplay crop starts here.
+        game_x = round(x + w, 4)
+        # Use split=3 so each path (cam-fg, cam-bg, game) gets its own independent decoded
+        # copy.  Sharing a split=2 and then re-splitting caused ffmpeg to leak the full frame
+        # into the blurred-background node, which is why gameplay was visible on the left.
         return (
-            f"[0:v]split=2[c][g];"
-            f"[c]crop=iw*{w}:ih*{h}:iw*{x}:ih*{y},split=2[cam_fg][cam_bg_src];"
-            f"[cam_bg_src]scale={W}:{cam_h}:force_original_aspect_ratio=increase,"
-            f"crop={W}:{cam_h},boxblur=20:3,eq=brightness=-0.10[cam_bg];"
-            f"[cam_fg]scale={W}:{cam_h}:force_original_aspect_ratio=decrease[cam_fg_fit];"
-            f"[cam_bg][cam_fg_fit]overlay=(W-w)/2:(H-h)/2[cam_top_half];"
-            f"[g]scale={W}:{game_h}:force_original_aspect_ratio=increase,"
+            f"[0:v]split=3[c1][c2][g];"
+            # Foreground: crop facecam, scale to fit preserving AR — will be narrower than W
+            f"[c1]crop=iw*{w}:ih*{h}:iw*{x}:ih*{y},"
+            f"scale={W}:{cam_h}:force_original_aspect_ratio=decrease[cam_fg];"
+            # Background: same crop, scale+fill to cover full cam zone, heavy blur+dim
+            # so it's unambiguously soft backdrop and not recognisable game content
+            f"[c2]crop=iw*{w}:ih*{h}:iw*{x}:ih*{y},"
+            f"scale={W}:{cam_h}:force_original_aspect_ratio=increase,"
+            f"crop={W}:{cam_h},boxblur=40:3,eq=brightness=-0.25:saturation=0.4[cam_bg];"
+            # Overlay the sharp cam centred on the blurred backdrop
+            f"[cam_bg][cam_fg]overlay=(W-w)/2:(H-h)/2[cam_top_half];"
+            # Gameplay: strip the facecam column, fill the bottom zone
+            f"[g]crop=iw*(1-{game_x}):ih:iw*{game_x}:0,"
+            f"scale={W}:{game_h}:force_original_aspect_ratio=increase,"
             f"crop={W}:{game_h}[game_half];"
             f"[cam_top_half][game_half]vstack=inputs=2{tail}"
         )

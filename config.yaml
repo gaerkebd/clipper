@@ -53,7 +53,7 @@ editor:
   whisper_compute: int8       # CPU-friendly quantisation
   language: en
   layouts: [cam_top]          # rotated per clip; cam_top = streamer cam (top half) + gameplay (bottom half)
-  facecam: {x: 0.023, y: 0.199, w: 0.201, h: 0.760}   # auto-detected by clipper facecam
+  facecam: {x: 0.000, y: 0.199, w: 0.190, h: 0.773}   # auto-detected by clipper facecam
   facecam_detect:
     backend: ollama           # anthropic | ollama  (ollama is free; set anthropic for claude vision)
     model: claude-haiku-4-5-20251001  # used only when backend: anthropic
