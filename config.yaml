@@ -53,7 +53,7 @@ editor:
   whisper_compute: int8       # CPU-friendly quantisation
   language: en
   layouts: [cam_top]          # rotated per clip; cam_top = streamer cam (top half) + gameplay (bottom half)
-  facecam: {x: 0.000, y: 0.199, w: 0.190, h: 0.773}   # auto-detected by clipper facecam
+  facecam: {x: 0.000, y: 0.199, w: 0.190, h: 0.580}   # auto-detected by clipper facecam
   facecam_detect:
     backend: ollama           # anthropic | ollama  (ollama is free; set anthropic for claude vision)
     model: claude-haiku-4-5-20251001  # used only when backend: anthropic
@@ -89,3 +89,16 @@ packager:
   streamer: ""                # display name for captions, e.g. "Kai Cenat"; blank = channel name from the VOD
   hashtags: ["#streamer", "#clips", "#gaming"]
   required_tags: []           # copy these from the campaign brief, e.g. ["#KaiCenat", "@kaicenat"]
+
+discord:
+  enabled: true
+  embed_color: 0x5865F2       # Discord blurple
+  preview_frame_at_s: 5.0     # seconds into clip to grab for preview PNG
+  approve_keywords: [keep, yes, approve]
+  reject_keywords:  [reject, no, skip]
+
+tiktok:
+  enabled: true
+  chunk_size_mb: 10           # size of each upload chunk (TikTok min=5MB, max=64MB)
+  max_retries: 3              # per-chunk retry attempts on failure
+  oauth_redirect_uri: "http://localhost:8080/callback"   # must match your TikTok app settings

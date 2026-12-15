@@ -14,8 +14,12 @@ from .config import Config, load_config
 app = typer.Typer(add_completion=False, help="Streamer/gaming clipping pipeline.")
 scout_app = typer.Typer(help="Agent 1: find campaigns worth clipping.")
 ingest_app = typer.Typer(help="Agent 3: find highlight windows in a VOD.")
+discord_app = typer.Typer(help="Agent 4: Discord notification + human approval gate.")
+poster_app = typer.Typer(help="Agent 5: upload approved clips to TikTok inbox.")
 app.add_typer(scout_app, name="scout")
 app.add_typer(ingest_app, name="ingest")
+app.add_typer(discord_app, name="discord")
+app.add_typer(poster_app, name="poster")
 
 CFG = typer.Option("config.yaml", "--config", "-c", help="Path to config.yaml")
 
@@ -323,7 +327,7 @@ def preview(
     if not c:
         raise typer.Exit(f"No candidate #{rank} in '{key}'. Available: {sorted(by_rank.keys())}")
 
-    lay = layout or (ec["layouts"][0] if ec.get("layouts") else "blur")
+    lay = layout or "cam_top"
     # Clamp timestamp to within the candidate window
     t = c["start_s"] + min(at, max(0.0, c["end_s"] - c["start_s"] - 1.0))
 
@@ -332,7 +336,7 @@ def preview(
     png = out_dir / "layout_preview.png"
 
     typer.echo(f"[preview] rendering {lay} frame at t={t:.1f}s …")
-    still(cfg.tool(cfg["ingest"]["ffmpeg"]), Path(cand["video"]), t, png, lay, ec.get("facecam"))
+    still(cfg.tool(cfg["ingest"]["ffmpeg"]), Path(cand["video"]), t, png, lay, cfg["editor"]["facecam"])
 
     typer.echo(f"[preview] saved → {png}")
 
@@ -495,6 +499,52 @@ def views(clip_id: str, count: int, at: str = typer.Option("24h", help="24h or 7
     conn = db.connect(load_config(config).data_dir)
     conn.execute(f"UPDATE clips SET {col}=? WHERE clip_id=?", (count, clip_id))
     conn.commit()
+
+
+# ----------------------------------------------------------------------------------------- discord
+
+@discord_app.command("notify")
+def discord_notify(config: str = CFG):
+    """Agent 4: send all un-notified review clips to the Discord channel."""
+    from .discord_agent.run import notify_queue
+    notify_queue(load_config(config))
+
+
+@discord_app.command("listen")
+def discord_listen(config: str = CFG):
+    """Agent 4: run the approval bot (blocks; listens for keep/reject replies)."""
+    from .discord_agent.bot import run_listener
+    run_listener(load_config(config))
+
+
+@discord_app.command("status")
+def discord_status(config: str = CFG):
+    """Agent 4: print Discord notification + approval status of all clips."""
+    from .discord_agent.run import print_status
+    print_status(load_config(config))
+
+
+# ------------------------------------------------------------------------------------------ poster
+
+@poster_app.command("upload")
+def poster_upload(config: str = CFG):
+    """Agent 5: upload all Discord-approved clips to TikTok inbox as drafts."""
+    from .poster.run import upload_approved
+    upload_approved(load_config(config))
+
+
+@poster_app.command("auth")
+def poster_auth(config: str = CFG):
+    """Agent 5: interactive OAuth2 flow — opens browser, captures callback, prints tokens."""
+    from .poster.run import run_auth
+    run_auth(load_config(config))
+
+
+@poster_app.command("status")
+def poster_status(config: str = CFG):
+    """Agent 5: show TikTok upload status of all approved clips."""
+    from .poster.run import print_status
+    print_status(load_config(config))
 
 
 if __name__ == "__main__":

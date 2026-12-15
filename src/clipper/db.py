@@ -52,23 +52,53 @@ CREATE TABLE IF NOT EXISTS candidates (
 );
 
 CREATE TABLE IF NOT EXISTS clips (
-    clip_id       TEXT PRIMARY KEY,
-    vod_id        TEXT,
-    rank          INTEGER,
-    layout        TEXT,
-    caption_style TEXT,
-    hook          TEXT,
-    post_text     TEXT,
-    file          TEXT,
-    created       TEXT,
-    status        TEXT DEFAULT 'review',   -- review | posted | rejected
-    tiktok_url    TEXT,
-    campaign_id   TEXT,
-    posted_at     TEXT,
-    views_24h     INTEGER,
-    views_72h     INTEGER
+    clip_id               TEXT PRIMARY KEY,
+    vod_id                TEXT,
+    rank                  INTEGER,
+    layout                TEXT,
+    caption_style         TEXT,
+    hook                  TEXT,
+    post_text             TEXT,
+    file                  TEXT,
+    created               TEXT,
+    status                TEXT DEFAULT 'review',   -- review | posted | rejected
+    tiktok_url            TEXT,
+    campaign_id           TEXT,
+    posted_at             TEXT,
+    views_24h             INTEGER,
+    views_72h             INTEGER,
+    -- Agent 4: Discord notification + human approval
+    discord_notification  INTEGER DEFAULT 0,       -- 0=not sent, 1=sent
+    discord_message_id    TEXT,                    -- Discord message snowflake
+    discord_notified_at   TEXT,                    -- UTC ISO
+    human_decision_keep   INTEGER DEFAULT 0,       -- 0=pending/rejected, 1=approved
+    human_decision_at     TEXT,                    -- UTC ISO
+    -- Agent 5: TikTok upload
+    tiktok_publish_id     TEXT,                    -- publish_id from TikTok API /init/
+    tiktok_upload_at      TEXT                     -- UTC ISO when upload completed
 );
 """
+
+# Columns added after the initial schema (for existing databases).
+_MIGRATIONS = [
+    "ALTER TABLE clips ADD COLUMN discord_notification  INTEGER DEFAULT 0",
+    "ALTER TABLE clips ADD COLUMN discord_message_id    TEXT",
+    "ALTER TABLE clips ADD COLUMN discord_notified_at   TEXT",
+    "ALTER TABLE clips ADD COLUMN human_decision_keep   INTEGER DEFAULT 0",
+    "ALTER TABLE clips ADD COLUMN human_decision_at     TEXT",
+    "ALTER TABLE clips ADD COLUMN tiktok_publish_id     TEXT",
+    "ALTER TABLE clips ADD COLUMN tiktok_upload_at      TEXT",
+]
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Add any columns that don't yet exist (idempotent)."""
+    for stmt in _MIGRATIONS:
+        try:
+            conn.execute(stmt)
+        except sqlite3.OperationalError:
+            pass  # column already exists
+    conn.commit()
 
 
 def utcnow() -> str:
@@ -79,6 +109,7 @@ def connect(data_dir: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(Path(data_dir) / "clipper.db")
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
 
 
